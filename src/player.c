@@ -1,5 +1,5 @@
 /* Audio Tuner by Rodnight - helper.
- *   atplay test                 play 0.3 s of silence on "default"
+ *   atplay test [rate ch [sdl]] play 0.3 s of silence on "default"; sdl = opened step by step, like SDL games
  *        exit 0 = ok, 4 = ok but EQ plugin not loaded, 2 = cannot play, 77 = no ALSA library for this arch
  *   atplay play x.wav params pos    loop a 16-bit WAV with a live preview of the EQ
  *   atplay once x.wav params pos    same, but plays a single time (opening sound) */
@@ -20,6 +20,17 @@ static int (*p_drain)(pcm_t *);
 static int (*p_drop)(pcm_t *);
 static int (*p_close)(pcm_t *);
 static const char *(*p_err)(int);
+typedef void hw_t;
+static int (*h_malloc)(hw_t **);
+static int (*h_any)(pcm_t *, hw_t *);
+static int (*h_access)(pcm_t *, hw_t *, int);
+static int (*h_format)(pcm_t *, hw_t *, int);
+static int (*h_channels)(pcm_t *, hw_t *, unsigned);
+static int (*h_rate)(pcm_t *, hw_t *, unsigned *, int *);
+static int (*h_period)(pcm_t *, hw_t *, unsigned long *, int *);
+static int (*h_pmin)(pcm_t *, hw_t *, unsigned *, int *);
+static int (*h_pfirst)(pcm_t *, hw_t *, unsigned *, int *);
+static int (*h_set)(pcm_t *, hw_t *);
 static volatile sig_atomic_t stop;
 static void on_sig(int s) { (void)s; stop = 1; }
 
@@ -35,6 +46,31 @@ static int load(void) {
     *(void **)&p_close = dlsym(h, "snd_pcm_close");
     *(void **)&p_err = dlsym(h, "snd_strerror");
     return p_open && p_params && p_writei && p_recover && p_drain && p_drop && p_close && p_err ? 0 : -1;
+}
+static pcm_t *start_sdl(unsigned ch, unsigned rate) {
+    void *h = dlopen("libasound.so.2", RTLD_NOW);
+    pcm_t *pcm = NULL; hw_t *w = NULL; unsigned n = 2; unsigned long period = 1024;
+    *(void **)&h_malloc = dlsym(h, "snd_pcm_hw_params_malloc");
+    *(void **)&h_any = dlsym(h, "snd_pcm_hw_params_any");
+    *(void **)&h_access = dlsym(h, "snd_pcm_hw_params_set_access");
+    *(void **)&h_format = dlsym(h, "snd_pcm_hw_params_set_format");
+    *(void **)&h_channels = dlsym(h, "snd_pcm_hw_params_set_channels");
+    *(void **)&h_rate = dlsym(h, "snd_pcm_hw_params_set_rate_near");
+    *(void **)&h_period = dlsym(h, "snd_pcm_hw_params_set_period_size_near");
+    *(void **)&h_pmin = dlsym(h, "snd_pcm_hw_params_set_periods_min");
+    *(void **)&h_pfirst = dlsym(h, "snd_pcm_hw_params_set_periods_first");
+    *(void **)&h_set = dlsym(h, "snd_pcm_hw_params");
+    if (!h_malloc || !h_any || !h_access || !h_format || !h_channels || !h_rate || !h_period || !h_pmin || !h_pfirst || !h_set) return NULL;
+    int e = p_open(&pcm, "default", 0, 0);
+    if (e < 0) { fprintf(stderr, "open: %s\n", p_err(e)); return NULL; }
+    const char *step = "malloc";
+    if ((e = h_malloc(&w)) >= 0 && (step = "any", e = h_any(pcm, w)) >= 0 && (step = "access", e = h_access(pcm, w, 3)) >= 0
+        && (step = "format", e = h_format(pcm, w, 2)) >= 0 && (step = "channels", e = h_channels(pcm, w, ch)) >= 0
+        && (step = "rate", e = h_rate(pcm, w, &rate, NULL)) >= 0 && (step = "period", e = h_period(pcm, w, &period, NULL)) >= 0
+        && (step = "periods_min", e = h_pmin(pcm, w, &n, NULL)) >= 0 && (step = "periods", e = h_pfirst(pcm, w, &n, NULL)) >= 0
+        && (step = "hw_params", e = h_set(pcm, w)) >= 0) return pcm;
+    fprintf(stderr, "sdl %s: %s\n", step, p_err(e)); p_close(pcm);
+    return NULL;
 }
 static pcm_t *start(unsigned ch, unsigned rate) {
     pcm_t *pcm = NULL;
@@ -64,12 +100,13 @@ static int plugin_loaded(void) {
     fclose(f);
     return ok;
 }
-static int cmd_test(void) {
-    static int16_t z[2 * 1470];
-    pcm_t *pcm = start(2, 44100);
+static int cmd_test(unsigned rate, unsigned ch, int sdl) {
+    static int16_t z[2 * 1600];
+    if (rate < 8000 || rate > 48000 || ch < 1 || ch > 2) return 1;
+    pcm_t *pcm = sdl ? start_sdl(ch, rate) : start(ch, rate);
     if (!pcm) return 2;
     int ok = plugin_loaded(), r = 0;
-    for (int i = 0; i < 9 && r == 0; i++) r = push(pcm, z, 1470, 2);
+    for (int i = 0; i < 9 && r == 0; i++) r = push(pcm, z, rate / 30, ch);
     if (r == 0) p_drain(pcm);
     p_close(pcm);
     return r ? 2 : ok ? 0 : 4;
@@ -128,7 +165,8 @@ static int cmd_play(const char *wav, const char *par, const char *posf, int once
 int main(int argc, char **argv) {
     signal(SIGTERM, on_sig); signal(SIGINT, on_sig); signal(SIGHUP, on_sig);
     if (load() < 0) return 77;
-    if (argc == 2 && !strcmp(argv[1], "test")) return cmd_test();
+    if (argc == 2 && !strcmp(argv[1], "test")) return cmd_test(44100, 2, 0);
+    if (argc >= 4 && !strcmp(argv[1], "test")) return cmd_test((unsigned)atoi(argv[2]), (unsigned)atoi(argv[3]), argc > 4);
     if (argc == 5 && !strcmp(argv[1], "play")) return cmd_play(argv[2], argv[3], argv[4], 0);
     if (argc == 5 && !strcmp(argv[1], "once")) return cmd_play(argv[2], argv[3], argv[4], 1);
     fprintf(stderr, "usage: atplay test | atplay play file.wav params pos\n");

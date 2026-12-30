@@ -6,7 +6,7 @@ c = types.ModuleType("curses")
 class error(Exception): pass
 c.error = error
 for i, n in enumerate(("BLACK", "RED", "GREEN", "YELLOW", "BLUE", "MAGENTA", "CYAN", "WHITE")): setattr(c, "COLOR_" + n, i)
-c.KEY_UP, c.KEY_DOWN, c.KEY_LEFT, c.KEY_RIGHT, c.KEY_ENTER = 259, 258, 260, 261, 343
+c.KEY_UP, c.KEY_DOWN, c.KEY_LEFT, c.KEY_RIGHT, c.KEY_ENTER, c.KEY_BACKSPACE = 259, 258, 260, 261, 343, 263
 c.A_BOLD, c.A_REVERSE = 1 << 20, 1 << 21
 c.init_color = lambda *a: None; c.color_pair = lambda n: n << 8
 c.curs_set = c.start_color = c.init_pair = c.napms = c.flushinp = lambda *a: None
@@ -36,7 +36,7 @@ assert st.desfazer(e) == A and st.envolver(e) == e
 assert '"sysdefault"' in st.envolver("")
 V = {"bass": 4, "mid": 0, "treble": -2, "gain": 3}
 def cenario(antes, depois):
-    st.testar = lambda a: (depois if st.instalado() else antes)[a]
+    st.testar = lambda a, c=None: (depois if st.instalado() else antes)[a]
 OK64 = {"64": (4, ""), "32": (4, "")}; BOM = {"64": (0, ""), "32": (0, "")}
 w(rc, A); cenario(OK64, BOM)
 assert st.instalar(V, quiet)[0] and st.instalado() and st.carregar() == V
@@ -49,6 +49,24 @@ cenario({"64": (2, ""), "32": (2, "")}, BOM); assert not st.instalar(V, quiet)[0
 os.remove(rc); cenario(OK64, {"64": (2, ""), "32": (2, "")}); assert not st.instalar(V, quiet)[0] and not os.path.exists(rc)
 w(etc, A); cenario(OK64, BOM); assert st.instalar(V, quiet)[0] and not os.path.exists(rc) and st.INI in r(etc)
 st.remover(quiet); assert r(etc) == A
+os.remove(etc)
+# each connection is tried until one passes everything; what already failed before is not required
+for bom in range(len(st.LIGACOES) + 1):
+    for orig in (None, A):
+        if orig: w(rc, orig)
+        def testa(a, c=st.CASOS[0]):
+            if a == "32" and c == st.CASOS[3]: return 2, "never worked here"
+            t = r(rc) if os.path.exists(rc) else ""
+            if st.INI not in t: return 4, ""
+            assert t.count("{") == t.count("}") and t.count("pcm.!default") == 1 and ('"atuner_orig"' in t) == bool(orig)
+            return (0, "") if bom < len(st.LIGACOES) and st.LIGACOES[bom][1] in t else (0, "") if c == st.CASOS[0] else (-6, "assert")
+        st.testar = testa; ev = []
+        passou, m_ = st.instalar(V, ev.append)
+        assert passou == (bom < len(st.LIGACOES)) and st.instalado() == passou, (bom, m_, ev)
+        assert sum("connection" in x for x in ev) == min(bom + 1, len(st.LIGACOES))
+        st.remover(quiet); assert (r(rc) == orig) if orig else not os.path.exists(rc)
+        if orig: os.remove(rc)
+print("ligacoes: OK (tenta as 4 em ordem; se nenhuma passar, devolve o som original)")
 open(st.AJUSTES, "wb").write(struct.pack("<II4fII", st.MAGIC, 1, 99, float("nan"), -99, 50, 0, 0))
 x = st.carregar(); assert x["bass"] == 8 and x["gain"] <= 6, x
 open(st.AJUSTES, "wb").write(b"lixo"); assert st.carregar()["gain"] == 0
@@ -81,10 +99,11 @@ class Falso(menu.Tocador):
         open(menu.POSICAO, "wb").write(struct.pack("<I", 15120))
     def parar(s): s.nome = None
 menu.Tocador = Falso
-st.relatorio = lambda ev: None
+rel_real, rels = st.relatorio, []
+st.relatorio = lambda ev, completo=True: rels.append((completo, list(ev)))
 U, D, Lf, Rg, E, X = 259, 258, 260, 261, 10, 27
 os.remove(st.AJUSTES)
-def roda(keys): t = Tela(keys); menu.rodar(t); return t
+def roda(keys): t = Tela(keys); menu.rodar(t); t.fim = t.shots.pop(); assert "Saindo" in t.fim; return t
 t = roda([D, D, D, Rg, E, E, E, E, X]);                 assert "LOCK 4/5" in t.shots[-1] and "[------|---] +0 dB" in t.shots[-1]
 t = roda([D, D, D] + [E] * 5 + [E, Rg, X]);             assert "locked" in t.shots[-1]
 t = roda([D, D, D] + [E] * 5 + [Rg] + [Rg] * 20 + [X]); assert "[---------|] +6 dB" in t.shots[-1] and "LOCK " not in t.shots[-1]
@@ -92,7 +111,23 @@ aviso = next(s for s in t.shots if "danificar" in s)
 t = roda([D, D, D] + [Lf] * 20 + [X]); assert "[|---------] -12 dB" in t.shots[-1]
 t = roda([D, D, D] + [Lf] * 3 + [Rg] * 9 + [X]); assert "+0 dB" in t.shots[-1].splitlines()[5] and "locked" in t.shots[-1]
 cenario(OK64, BOM)
-t = roda([Rg, Rg, U, U, U, U, U, E, X]);                   assert "Saved!" in t.shots[-1] and st.carregar()["bass"] == 4
+t = roda([Rg, Rg] + [U] * 6 + [E, X]);  assert "Saved!" in t.shots[-1] and st.carregar()["bass"] == 4
+assert "Exit (no save)" in t.shots[-2] and "Exit (no save)" not in t.shots[-1]
+st.remover(quiet); rels.clear()
+t = roda([Rg, Rg] + [U] * 5 + [E]);    assert not t.k and st.instalado() and st.carregar()["bass"] == 8   # Save and Exit leaves by itself
+assert all(not c_ for c_, _ in rels) and rels[-1][1][-1].endswith("closed"), "a saida nao pode esperar o relatorio completo"
+st.remover(quiet); cenario(OK64, OK64); rels.clear()
+t = roda([Lf] + [U] * 5 + [E, X]);     assert "Not supported" in t.shots[-1] and any(c_ for c_, _ in rels) and not st.instalado()   # failed: stays and explains
+cenario(OK64, BOM)
+for tecla in menu.SAIR: assert not roda([tecla]).k
+assert not roda([U, E]).k
+import subprocess as sp
+prova = ("import sys,types,time;sys.argv=['x'];exec(open(%r,encoding='utf-8').read().split('import system as st, menu')[0]);import menu;"
+         "menu.PRAZO=1;menu.st.relatorio=lambda *a,**k:None;t=types.SimpleNamespace(getmaxyx=lambda:(24,64),addstr=lambda *a:None,refresh=lambda:None);"
+         "menu.fechar(t,types.SimpleNamespace(parar=lambda:time.sleep(60)),types.SimpleNamespace(fechar=None),print,[])" % os.path.abspath(__file__)).replace("__file__", repr(os.path.abspath(__file__)))
+ini = __import__("time").time(); z = sp.run([sys.executable, "-c", prova.replace("exec(open", "__file__=%r;exec(open" % os.path.abspath(__file__), 1)], timeout=20, capture_output=True, text=True)
+assert z.returncode == 0 and __import__("time").time() - ini < 10, z.stderr
+print("saida: OK (Save and Exit, SELECT, Exit; fecha sozinho mesmo se algo travar)")
 t = roda([Rg, D, D, D, D, E, -1, -1, X])
 s = roda([U, U, E, E, X]); assert any("livepix.gg/remixeddreams" in q for q in s.shots)
 print("menu: OK (trava de 5 cliques, aviso, teto e salvar)\n" + aviso + "\n" + "=" * 64 + "\n" + t.shots[-1])
@@ -101,7 +136,7 @@ print("abertura: OK (toca uma vez e sai de cena)")
 # --- LED
 import led as luz, collections
 class TErr(Exception): pass
-luz.termios = types.SimpleNamespace(error=TErr, tcdrain=lambda fd: None)
+luz.termios = types.SimpleNamespace(error=TErr, tcflush=lambda fd, q: None, TCOFLUSH=1)
 porta = T + "/tty"; open(porta, "w").close(); luz.PORTA = porta
 luz.Led._abrir = lambda s: os.open(porta, os.O_WRONLY | os.O_APPEND)
 def bytes_led(): return open(porta, "rb").read()

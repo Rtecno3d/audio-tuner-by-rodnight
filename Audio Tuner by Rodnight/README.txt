@@ -1,4 +1,4 @@
-AUDIO TUNER by Rodnight  -  v0.9.3 (BETA)
+AUDIO TUNER by Rodnight  -  v0.9.5 (BETA)
 ========================================
 
 [PT-BR]
@@ -13,7 +13,7 @@ ATENCAO
 Instalacao: copie "Audio Tuner by Rodnight.sh" e as pastas
 "audiotuner" e "images" para a pasta "ports" do cartao SD.
 Controles: cima/baixo escolhe, esquerda/direita muda, A confirma,
-SELECT sai sem salvar.
+SELECT sai sem salvar. "Save and Exit" salva e volta ao menu do aparelho.
 Volume / Gain (ganho): para a esquerda diminui o som (ate -12 dB), util se ele
 estiver estourado. Para aumentar, aperte A 5 vezes em cima dele.
 Sound Neon: em aparelhos como o RF35H, o LED do analogico reage a
@@ -41,7 +41,8 @@ ATTENTION
 Install: copy "Audio Tuner by Rodnight.sh" and the folders
 "audiotuner" and "images" into the "ports" folder of the SD card.
 Controls: Up/Down choose, Left/Right change, A confirm,
-SELECT exit without saving.
+SELECT exit without saving. "Save and Exit" saves and goes back to the
+console menu.
 Volume / Gain: Left lowers the sound (down to -12 dB), useful if it
 distorts. To boost it, press A 5 times on it to unlock.
 Sound Neon: on handhelds like the RF35H the stick LED reacts to

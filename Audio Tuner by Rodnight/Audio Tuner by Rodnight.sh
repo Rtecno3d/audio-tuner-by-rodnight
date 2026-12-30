@@ -25,6 +25,7 @@ if [ $? -ne 0 ]; then
   sleep 12
 fi
 
+stty sane <$TTY 2>/dev/null
 sudo pkill -f "audiotuner/keys.gptk" >/dev/null 2>&1
 sync
 printf "\033]R\033c" > $TTY

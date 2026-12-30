@@ -1,11 +1,11 @@
 # Audio Tuner by Rodnight
 
-![Audio Tuner by Rodnight](capa.png)
+![Audio Tuner by Rodnight](capa-github.jpg)
 
 Equalizador gratuito para o som do **R36S** e do **RF35H** com **dArkOS**: grave, médio, agudo e volume / ganho.
 Ajuda a amenizar som chiado, estourado ou baixo demais.
 
-**Versão atual: v0.9.3 (BETA)** · [⬇️ BAIXAR](../../releases/latest) · [English below](#english)
+**Versão atual: v0.9.5 (BETA)** · [⬇️ BAIXAR](../../releases/latest) · [English below](#english)
 
 > ## ⚠️ AVISO SÉRIO
 > **Volume / ganho alto demais pode QUEIMAR o alto-falante do seu aparelho. Grave muito forte também.**
@@ -24,7 +24,7 @@ Ele **não conserta** alto-falante queimado.
 
 ## Como instalar
 
-1. Baixe o arquivo `Audio-Tuner-by-Rodnight-v0.9.3.zip` em [Releases](../../releases/latest) e extraia.
+1. Baixe o arquivo `Audio-Tuner-by-Rodnight-v0.9.5.zip` em [Releases](../../releases/latest) e extraia.
 2. Copie tudo para a pasta `ports` do cartão SD:
 
 ```
@@ -52,7 +52,7 @@ Use sempre o zip de Releases: a música de teste (`music.wav`) é grande e só v
 - **Som estourado:** diminua o grave e o Volume / Gain
 - **Som chiado:** diminua o agudo
 - **Som baixo:** aperte A 5 vezes em cima de Volume / Gain para liberar o aumento, e suba com cuidado
-- Gostou? Escolha **OK - Save**
+- Gostou? Escolha **OK - Save**, ou **Save and Exit** para salvar e já voltar ao menu do aparelho
 
 Ajuste ouvindo no próprio aparelho: o som do fone é diferente do som do alto-falante.
 
@@ -87,6 +87,8 @@ Free equalizer for the system sound of **R36S** and **RF35H** handhelds running 
 - **Distorted sound:** lower Bass and Volume / Gain
 - **Hissing:** lower Treble
 - **Too quiet:** press A 5 times on Volume / Gain to unlock the boost, then go slowly
+
+**Save:** choose **OK - Save**, or **Save and Exit** to save and go back to the console menu.
 
 **Undo:** choose **Remove / Original sound** in the app **before** deleting it from the card.
 

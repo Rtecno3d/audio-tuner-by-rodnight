@@ -152,10 +152,12 @@ class Led:
 
     def _drenar(self):
         if self.fd is not None:
+            time.sleep(0.03)                       # one byte takes 1 ms; tcdrain and close may wait forever on a stuck port
             try:
-                termios.tcdrain(self.fd)           # let the last color go out
+                termios.tcflush(self.fd, termios.TCOFLUSH)
             except (OSError, termios.error):
                 pass
+
     def fechar(self):
         self.soltar()
         self._drenar()

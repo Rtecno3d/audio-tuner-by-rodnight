@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Audio Tuner by Rodnight - on-device menu.
 # Up/down: select   Left/right: change (live, only on the test music until saved)
-import os, sys, curses, math, struct, subprocess, textwrap, time
+import os, sys, curses, math, struct, subprocess, textwrap, threading, time
 os.environ["TERM"] = "linux"
 os.environ["ESCDELAY"] = "25"
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -9,11 +9,14 @@ import system as st
 import support
 import led as luz
 
-MARCA, VERSAO = "Audio Tuner by Rodnight", "v0.9.3"
+MARCA, VERSAO = "Audio Tuner by Rodnight", "v0.9.5"
 ITENS = [("bass", "Bass"), ("mid", "Mid"), ("treble", "Treble"), ("gain", "Volume / Gain")]
 MUSICAS = {"retro": "8-bit (retro games)", "game": "16-bit (console games)", "music": "Rodnight (PS1 / ports)"}
-BOTOES = ["retro", "game", "music", "led", "default", "save", "remove", "about", "support", "exit"]
+BOTOES = ["retro", "game", "music", "led", "default", "save", "save_exit", "remove", "about", "support", "exit"]
 CLIQUES = 5
+SAIR = (27, ord("q"), curses.KEY_BACKSPACE)
+PRAZO = 5                                          # seconds the app may take to close, whatever happens
+SALVO = {}                                         # values of the last save
 BANDAS, FPS = 14, 15
 PREVIA, POSICAO = "/dev/shm/audiotuner_preview.bin", "/dev/shm/audiotuner_pos.bin"
 
@@ -31,7 +34,8 @@ class Tocador:
             try:
                 self.proc.wait(3)
             except subprocess.TimeoutExpired:
-                self.proc.kill(); self.proc.wait()
+                subprocess.run(["pkill", "-KILL", "-f", f"{st.BASE}/bin/atplay64"], timeout=2)   # the helper itself, not only sudo
+                self.proc.kill(); self.proc.wait(1)
         self.proc = self.nome = None
 
     def tocar(self, nome, modo="play"):
@@ -92,8 +96,8 @@ def rotulo(b, toc, vals, led):
         if not toc.existe(b):
             return f"{MUSICAS[b]} - soon"
         return ("Stop: " if toc.nome == b else "Play: ") + MUSICAS[b]
-    return {"default": "Default (0)", "save": "OK - Save", "remove": "Remove / Original sound",
-            "about": "Attention / Atencao", "support": "Support / Apoie", "exit": "Exit (no save)"}[b]
+    return {"default": "Default (0)", "save": "OK - Save", "save_exit": "Save and Exit", "remove": "Remove / Original sound",
+            "about": "Attention / Atencao", "support": "Support / Apoie", "exit": "Exit" if vals == SALVO else "Exit (no save)"}[b]
 
 def desenhar(tela, vals, sel, msg, toc, solto, cliques, botoes, led):
     tela.erase()
@@ -213,6 +217,32 @@ def confirmar_ganho(tela):
         if k in (10, 13, 27, curses.KEY_ENTER):
             return False
 
+def fechar(tela, toc, led, log, eventos):
+    """Leave quickly. If the sound or the LED port hangs, the app closes anyway."""
+    fim = threading.Timer(PRAZO, os._exit, (0,))
+    fim.daemon = True
+    fim.start()
+    try:
+        h, w = tela.getmaxyx()
+        escrever(tela, h - 2, 0, " " * (w - 1))
+        escrever(tela, h - 2, 0, "Closing... / Saindo...".center(w - 1), curses.A_BOLD | curses.color_pair(2))
+        tela.refresh()
+        st.relatorio(eventos, completo=False)      # first the log, so a hang below can be seen in it
+        for nome, f in (("player", toc.parar), ("led", led.fechar)):
+            try:
+                f()
+            except (OSError, subprocess.SubprocessError) as e:
+                log(f"closing {nome}: {e!r}")
+        log(led.resumo()); log("closed")
+        st.relatorio(eventos, completo=False)
+        for p in (PREVIA, POSICAO):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+    finally:
+        fim.cancel()
+
 def rodar(tela):
     curses.curs_set(0)
     try:
@@ -235,6 +265,7 @@ def rodar(tela):
     eventos = []
     log = lambda t: eventos.append(f"{time.strftime('%H:%M:%S')} {t}")
     vals = st.carregar()
+    SALVO.clear(); SALVO.update(vals)
     log(f"start {VERSAO}, saved {vals}, installed {st.instalado()}")
     toc = Tocador()
     st.preparar()
@@ -260,6 +291,9 @@ def rodar(tela):
             k = tela.getch()
             if k == -1:
                 continue
+            if k in SAIR:
+                log(f"exit by key {k}")
+                break
             item = ITENS[sel][0] if sel < len(ITENS) else None
             if k in (curses.KEY_UP, curses.KEY_DOWN):
                 sel = (sel + (1 if k == curses.KEY_DOWN else -1)) % total
@@ -306,34 +340,33 @@ def rodar(tela):
                     tela_aviso(tela)
                 elif b == "support":
                     tela_suporte(tela)
-                elif b in ("save", "remove"):
+                elif b in ("save", "save_exit", "remove"):
                     toc.parar()
                     desenhar(tela, vals, sel, "Testing the sound... do not turn off", toc, solto, cliques, botoes, led)
+                    ok = True
                     try:
-                        if b == "save":
-                            _, msg = st.instalar(vals, log)
-                        else:
+                        if b == "remove":
                             st.remover(log); msg = "Original sound restored"
+                        else:
+                            ok, msg = st.instalar(vals, log)
+                            if ok:
+                                SALVO.update(vals)
                     except OSError as e:
                         log(f"{b} failed: {e!r}")
-                        msg = "Failed. See report.txt"
+                        ok, msg = False, "Failed. See report.txt"
                     log(f"{b}: {msg}")
-                    st.relatorio(eventos)
                     curses.flushinp()
+                    if ok and b == "save_exit":
+                        break
+                    if not ok:                 # the full report takes some seconds: only when something went wrong
+                        desenhar(tela, vals, sel, msg + "...", toc, solto, cliques, botoes, led)
+                        st.relatorio(eventos)
+                        curses.flushinp()
                 else:
+                    log("exit by menu")
                     break
-            elif k == 27:
-                break
     finally:
-        toc.parar()
-        led.fechar()
-        log(led.resumo())
-        st.relatorio(eventos)
-        for p in (PREVIA, POSICAO):
-            try:
-                os.remove(p)
-            except OSError:
-                pass
+        fechar(tela, toc, led, log, eventos)
 
 if __name__ == "__main__":
     curses.wrapper(rodar)
